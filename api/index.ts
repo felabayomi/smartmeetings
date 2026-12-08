@@ -23,6 +23,8 @@ import {
   calendarLinkToken,
 } from "../lib/calendar-link.cjs";
 
+// PostgreSQL DATE values are calendar dates, never timezone-converted instants.
+pg.types.setTypeParser(1082, (value) => value);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 function requireSecret(name) {
   const value = process.env[name]?.trim();
@@ -145,6 +147,9 @@ function ensureCalendarFeedTables() {
       cancelled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (owner_id,event_uid)
     );
+    ALTER TABLE calendar_feed_cancellations ADD COLUMN IF NOT EXISTS all_day BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE calendar_feed_cancellations ADD COLUMN IF NOT EXISTS start_date DATE;
+    ALTER TABLE calendar_feed_cancellations ADD COLUMN IF NOT EXISTS end_date DATE;
     CREATE INDEX IF NOT EXISTS calendar_feed_cancellations_owner_idx
       ON calendar_feed_cancellations(owner_id,cancelled_at DESC);
   `,
@@ -238,13 +243,14 @@ function buildCalendarFeed(meetings, cancellations, calendarName, timezone) {
       `UID:${calendarEventUid(row.id)}`,
       `DTSTAMP:${formatIcsUtc(row.updated_at || row.created_at || new Date())}`,
       `LAST-MODIFIED:${formatIcsUtc(row.updated_at || row.created_at || new Date())}`,
-      `DTSTART:${formatIcsUtc(row.start_time)}`,
+      row.all_day ? `DTSTART;VALUE=DATE:${String(row.start_date instanceof Date ? row.start_date.toISOString() : row.start_date).slice(0,10).replace(/-/g, "")}` : `DTSTART:${formatIcsUtc(row.start_time)}`,
     );
-    if (row.end_time) lines.push(`DTEND:${formatIcsUtc(row.end_time)}`);
+    if (row.all_day) lines.push(`DTEND;VALUE=DATE:${String(row.end_date instanceof Date ? row.end_date.toISOString() : row.end_date).slice(0,10).replace(/-/g, "")}`);
+    else if (row.end_time) lines.push(`DTEND:${formatIcsUtc(row.end_time)}`);
     lines.push(
       `SUMMARY:${escapeIcsText(row.title)}`,
       "STATUS:CONFIRMED",
-      "TRANSP:OPAQUE",
+      row.all_day ? "TRANSP:TRANSPARENT" : "TRANSP:OPAQUE",
       `SEQUENCE:${Math.max(0, Math.floor(new Date(row.updated_at || row.created_at || 0).getTime() / 1000))}`,
     );
     if (description) lines.push(`DESCRIPTION:${escapeIcsText(description)}`);
@@ -263,7 +269,7 @@ function buildCalendarFeed(meetings, cancellations, calendarName, timezone) {
       `UID:${row.event_uid}`,
       `DTSTAMP:${formatIcsUtc(row.cancelled_at)}`,
       `LAST-MODIFIED:${formatIcsUtc(row.cancelled_at)}`,
-      `DTSTART:${formatIcsUtc(row.start_time)}`,
+      row.all_day ? `DTSTART;VALUE=DATE:${String(row.start_date instanceof Date ? row.start_date.toISOString() : row.start_date).slice(0,10).replace(/-/g, "")}` : `DTSTART:${formatIcsUtc(row.start_time)}`,
       `SUMMARY:${escapeIcsText(row.title)}`,
       "STATUS:CANCELLED",
       "SEQUENCE:2147483647",
@@ -283,14 +289,14 @@ async function recordCalendarFeedCancellations(
 ) {
   await client.query(
     `INSERT INTO calendar_feed_cancellations
-      (owner_id,event_uid,title,start_time,end_time,timezone,cancelled_at)
+      (owner_id,event_uid,title,start_time,end_time,timezone,all_day,start_date,end_date,cancelled_at)
     SELECT m.calendar_token,'meetmind-' || m.id::text || '@meetminder.app',
-      m.title,m.start_time,m.end_time,m.timezone,NOW()
+      m.title,m.start_time,m.end_time,m.timezone,m.all_day,m.start_date,m.end_date,NOW()
     FROM meetings m
     WHERE m.calendar_token=$1 AND (${predicate})
     ON CONFLICT (owner_id,event_uid) DO UPDATE SET
       title=EXCLUDED.title,start_time=EXCLUDED.start_time,
-      end_time=EXCLUDED.end_time,timezone=EXCLUDED.timezone,
+      end_time=EXCLUDED.end_time,timezone=EXCLUDED.timezone,all_day=EXCLUDED.all_day,start_date=EXCLUDED.start_date,end_date=EXCLUDED.end_date,
       cancelled_at=EXCLUDED.cancelled_at`,
     [userId, ...predicateValues],
   );
@@ -318,7 +324,7 @@ async function sendPushReminders() {
   // so a slightly delayed invocation does not permanently lose a reminder.
   const windowStart = addMinutes(now, -10);
   const meetings = await pool.query(
-    `SELECT * FROM meetings WHERE start_time > $1 AND start_time < $2`,
+    `SELECT * FROM meetings WHERE all_day = FALSE AND start_time > $1 AND start_time < $2`,
     [windowStart, addDays(now, 8)],
   );
   const countdownSettings = await pool.query(
@@ -451,7 +457,8 @@ const defaultAvailability = [
   { day: 0, enabled: false, start: "09:00", end: "17:00" },
 ];
 
-function ensureSchedulingTables() {
+async function ensureSchedulingTables() {
+  await ensureImportTables(pool);
   if (!schedulingReady)
     schedulingReady = pool.query(`
     CREATE TABLE IF NOT EXISTS scheduling_profiles (
@@ -690,7 +697,7 @@ async function availableSlots(
   ).toISOString();
   const [busy, bookings] = await Promise.all([
     pool.query(
-      "SELECT start_time, COALESCE(end_time, start_time + interval '30 minutes') AS end_time FROM meetings WHERE calendar_token = $1 AND ($5::int IS NULL OR id <> $5) AND start_time < ($2::timestamptz + ($4::int * interval '1 minute')) AND COALESCE(end_time, start_time + interval '30 minutes') > ($3::timestamptz - ($4::int * interval '1 minute'))",
+      "SELECT start_time, COALESCE(end_time, start_time + interval '30 minutes') AS end_time FROM meetings WHERE all_day = FALSE AND calendar_token = $1 AND ($5::int IS NULL OR id <> $5) AND start_time < ($2::timestamptz + ($4::int * interval '1 minute')) AND COALESCE(end_time, start_time + interval '30 minutes') > ($3::timestamptz - ($4::int * interval '1 minute'))",
       [
         profile.user_id,
         end,
@@ -923,6 +930,9 @@ function meeting(row: Record<string, unknown>) {
     id: row.id,
     title: row.title,
     description: row.description,
+    allDay: Boolean(row.all_day),
+    startDate: row.start_date ? String(row.start_date instanceof Date ? row.start_date.toISOString().slice(0,10) : row.start_date).slice(0,10) : null,
+    endDate: row.end_date ? String(row.end_date instanceof Date ? row.end_date.toISOString().slice(0,10) : row.end_date).slice(0,10) : null,
     startTime: row.start_time,
     endTime: row.end_time,
     timezone: row.timezone,
@@ -983,6 +993,8 @@ async function authenticatedUserId(request) {
 }
 
 const editableFields = {
+  startDate: "start_date",
+  endDate: "end_date",
   title: "title",
   description: "description",
   startTime: "start_time",
@@ -1235,13 +1247,13 @@ export default async function handler(request, response) {
       await materializeSeries(pool, ownerId);
       const [meetings, cancellations, profile] = await Promise.all([
         pool.query(
-          `SELECT id,title,description,start_time,end_time,timezone,location,
+          `SELECT id,title,description,start_time,end_time,timezone,location,all_day,start_date,end_date,
             meeting_url,notes,series_id,created_at,updated_at
           FROM meetings WHERE calendar_token=$1 ORDER BY start_time,id`,
           [ownerId],
         ),
         pool.query(
-          `SELECT event_uid,title,start_time,end_time,timezone,cancelled_at
+          `SELECT event_uid,title,start_time,end_time,timezone,all_day,start_date,end_date,cancelled_at
           FROM calendar_feed_cancellations WHERE owner_id=$1
           ORDER BY cancelled_at,event_uid`,
           [ownerId],
@@ -1373,7 +1385,7 @@ export default async function handler(request, response) {
           }
         }
         const conflict = await client.query(
-          "SELECT 1 FROM meetings WHERE calendar_token = $1 AND start_time < ($2::timestamptz + ($4::int * interval '1 minute')) AND COALESCE(end_time, start_time + interval '30 minutes') > ($3::timestamptz - ($4::int * interval '1 minute')) LIMIT 1",
+          "SELECT 1 FROM meetings WHERE all_day = FALSE AND calendar_token = $1 AND start_time < ($2::timestamptz + ($4::int * interval '1 minute')) AND COALESCE(end_time, start_time + interval '30 minutes') > ($3::timestamptz - ($4::int * interval '1 minute')) LIMIT 1",
           [
             profile.user_id,
             selected.endTime,
@@ -1582,7 +1594,7 @@ export default async function handler(request, response) {
           }
         }
         const conflict = await client.query(
-          "SELECT 1 FROM meetings WHERE calendar_token = $1 AND id <> $2 AND start_time < ($3::timestamptz + ($5::int * interval '1 minute')) AND COALESCE(end_time, start_time + interval '30 minutes') > ($4::timestamptz - ($5::int * interval '1 minute')) LIMIT 1",
+          "SELECT 1 FROM meetings WHERE all_day = FALSE AND calendar_token = $1 AND id <> $2 AND start_time < ($3::timestamptz + ($5::int * interval '1 minute')) AND COALESCE(end_time, start_time + interval '30 minutes') > ($4::timestamptz - ($5::int * interval '1 minute')) LIMIT 1",
           [
             profile.user_id,
             current.meeting_id,
@@ -2133,7 +2145,7 @@ export default async function handler(request, response) {
         poll.rows[0].duration_minutes,
       ).toISOString();
       const conflict = await pool.query(
-        "SELECT 1 FROM meetings WHERE calendar_token=$1 AND start_time < $2 AND COALESCE(end_time,start_time + interval '30 minutes') > $3 LIMIT 1",
+        "SELECT 1 FROM meetings WHERE all_day = FALSE AND calendar_token=$1 AND start_time < $2 AND COALESCE(end_time,start_time + interval '30 minutes') > $3 LIMIT 1",
         [userId, endTime, startTime],
       );
       if (conflict.rowCount)
@@ -2408,7 +2420,17 @@ export default async function handler(request, response) {
         return response.status(200).json(meeting(result.rows[0]));
       }
       if (request.method === "PUT" || request.method === "PATCH") {
-        const values = meetingValues(request.body, true);
+        const existing = await pool.query("SELECT * FROM meetings WHERE id=$1 AND calendar_token=$2",[id,userId]);
+        if(!existing.rowCount)return response.status(404).json({error:"Meeting not found"});
+        const body={...request.body};
+        if(existing.rows[0].all_day){
+          const start=body.startDate || String(existing.rows[0].start_date instanceof Date ? existing.rows[0].start_date.toISOString() : existing.rows[0].start_date).slice(0,10);
+          const end=body.endDate || String(existing.rows[0].end_date instanceof Date ? existing.rows[0].end_date.toISOString() : existing.rows[0].end_date).slice(0,10);
+          const valid=day=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().slice(0,10)===day;
+          if(!valid(start)||!valid(end)||end<=start)return response.status(400).json({error:"Choose valid start and exclusive end dates"});
+          Object.assign(body,{startDate:start,endDate:end,startTime:start+'T00:00:00Z',endTime:end+'T00:00:00Z',timezone:'UTC',reminderMinutes:null,reminderMinutes2:null,reminderMinutes3:null,reminderMinutes4:null});
+        }else{delete body.startDate;delete body.endDate;}
+        const values = meetingValues(body, true);
         const keys = Object.keys(values);
         if (!keys.length)
           return response

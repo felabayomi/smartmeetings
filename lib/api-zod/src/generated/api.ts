@@ -19,6 +19,9 @@ export const HealthCheckResponse = zod.object({
  * @summary Get all meetings
  */
 export const GetMeetingsResponseItem = zod.object({
+  allDay: zod.boolean().optional(),
+  startDate: zod.string().nullish(),
+  endDate: zod.string().nullish(),
   id: zod.number(),
   title: zod.string(),
   description: zod.string().nullish(),
@@ -61,6 +64,9 @@ export const GetMeetingParams = zod.object({
 });
 
 export const GetMeetingResponse = zod.object({
+  allDay: zod.boolean().optional(),
+  startDate: zod.string().nullish(),
+  endDate: zod.string().nullish(),
   id: zod.number(),
   title: zod.string(),
   description: zod.string().nullish(),
@@ -99,6 +105,9 @@ export const UpdateMeetingBody = zod.object({
 });
 
 export const UpdateMeetingResponse = zod.object({
+  allDay: zod.boolean().optional(),
+  startDate: zod.string().nullish(),
+  endDate: zod.string().nullish(),
   id: zod.number(),
   title: zod.string(),
   description: zod.string().nullish(),

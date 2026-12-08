@@ -1,5 +1,5 @@
 import React from "react";
-import { Meeting } from "@workspace/api-client-react/src/generated/api.schemas";
+import { Meeting } from "@workspace/api-client-react";
 import {
   Dialog,
   DialogContent,
@@ -7,7 +7,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { APP_TZ_LABEL, formatTimeEST, estDayKey } from "@/lib/timezone";
+import { APP_TZ_LABEL, formatTimeEST, estDayKey, meetingDayKey, meetingOnDay, allDayIsPast } from "@/lib/timezone";
 import { parseISO, isPast } from "date-fns";
 import { format } from "date-fns";
 import { Plus, Clock, CalendarDays, ChevronRight } from "lucide-react";
@@ -37,7 +37,7 @@ export function DayModal({
   // Get the day string in EST to filter correctly
   const dayStr = format(date, "yyyy-MM-dd");
   const dayMeetings = meetings
-    .filter((m) => estDayKey(m.startTime) === dayStr)
+    .filter((m) => meetingOnDay(m,dayStr))
     .sort(
       (a, b) =>
         parseISO(a.startTime).getTime() - parseISO(b.startTime).getTime(),
@@ -103,7 +103,7 @@ export function DayModal({
               const endDate = meeting.endTime
                 ? parseISO(meeting.endTime)
                 : null;
-              const past = isPast(endDate || parseISO(meeting.startTime));
+              const past = meeting.allDay ? allDayIsPast(meeting) : isPast(endDate || parseISO(meeting.startTime));
               return (
                 <motion.div
                   key={meeting.id}
@@ -146,10 +146,10 @@ export function DayModal({
                           style={{ color }}
                         />
                         <span className="text-xs font-medium" style={{ color }}>
-                          {formatTimeEST(meeting.startTime, "h:mm a")}
-                          {endDate &&
+                          {meeting.allDay ? "All day" : formatTimeEST(meeting.startTime, "h:mm a")}
+                          {!meeting.allDay && endDate &&
                             ` – ${formatTimeEST(meeting.endTime!, "h:mm a")}`}{" "}
-                          {APP_TZ_LABEL}
+                          {!meeting.allDay && APP_TZ_LABEL}
                         </span>
                       </div>
                       {meeting.organizer && (

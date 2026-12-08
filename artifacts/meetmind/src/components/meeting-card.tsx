@@ -1,10 +1,10 @@
 import React from 'react';
-import { Meeting } from '@workspace/api-client-react/src/generated/api.schemas';
+import { Meeting } from '@workspace/api-client-react';
 import { isPast, parseISO } from 'date-fns';
 import { MapPin, Clock, Video, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
-import { APP_TZ_LABEL, formatTimeEST } from '@/lib/timezone';
+import { APP_TZ_LABEL, formatTimeEST, meetingDateLabel, allDayIsPast } from '@/lib/timezone';
 
 interface MeetingCardProps {
   meeting: Meeting;
@@ -15,7 +15,7 @@ interface MeetingCardProps {
 export function MeetingCard({ meeting, onClick, layoutId }: MeetingCardProps) {
   const startDate = parseISO(meeting.startTime);
   const endDate = meeting.endTime ? parseISO(meeting.endTime) : null;
-  const isExpired = isPast(endDate || startDate);
+  const isExpired = meeting.allDay ? allDayIsPast(meeting) : isPast(endDate || startDate);
 
   const bgColor = meeting.color || '#6366f1';
 
@@ -50,9 +50,10 @@ export function MeetingCard({ meeting, onClick, layoutId }: MeetingCardProps) {
         </h3>
         <div className="text-right flex flex-col items-end flex-shrink-0">
           <span className="font-semibold text-foreground">
-            {formatTimeEST(meeting.startTime)} <span className="text-[10px] text-muted-foreground font-normal">{APP_TZ_LABEL}</span>
+            {meeting.allDay ? "All day" : formatTimeEST(meeting.startTime)} <span className="text-[10px] text-muted-foreground font-normal">{!meeting.allDay && APP_TZ_LABEL}</span>
           </span>
-          {endDate && (
+          {meeting.allDay && <span className="text-xs text-muted-foreground">{meetingDateLabel(meeting, "MMM d, yyyy")}</span>}
+          {!meeting.allDay && endDate && (
             <span className="text-xs text-muted-foreground">
               to {formatTimeEST(meeting.endTime!)}
             </span>

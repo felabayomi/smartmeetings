@@ -1,5 +1,5 @@
 import React from "react";
-import { Meeting } from "@workspace/api-client-react/src/generated/api.schemas";
+import { Meeting } from "@workspace/api-client-react";
 import {
   Dialog,
   DialogContent,
@@ -7,7 +7,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { APP_TZ_LABEL, formatTimeEST, formatDateEST } from "@/lib/timezone";
+import { APP_TZ_LABEL, formatTimeEST, formatDateEST, meetingDateLabel, allDayIsPast } from "@/lib/timezone";
 import { parseISO, isPast } from "date-fns";
 import {
   Calendar,
@@ -51,7 +51,7 @@ export function MeetingDetailModal({
   const color = meeting.color || "#6366f1";
   const startDate = parseISO(meeting.startTime);
   const endDate = meeting.endTime ? parseISO(meeting.endTime) : null;
-  const isPastMeeting = isPast(endDate || startDate);
+  const isPastMeeting = meeting.allDay ? allDayIsPast(meeting) : isPast(endDate || startDate);
 
   const reminders = [
     meeting.reminderMinutes,
@@ -62,9 +62,9 @@ export function MeetingDetailModal({
     .map(reminderLabel)
     .filter(Boolean) as string[];
 
-  const dateLabel = formatDateEST(meeting.startTime, "EEEE, MMMM d, yyyy");
-  const startLabel = formatTimeEST(meeting.startTime, "h:mm a");
-  const endLabel = endDate ? formatTimeEST(meeting.endTime!, "h:mm a") : null;
+  const dateLabel = meetingDateLabel(meeting);
+  const startLabel = meeting.allDay ? "All day · does not block bookings" : formatTimeEST(meeting.startTime, "h:mm a");
+  const endLabel = !meeting.allDay && endDate ? formatTimeEST(meeting.endTime!, "h:mm a") : null;
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -116,7 +116,7 @@ export function MeetingDetailModal({
                   {startLabel}
                   {endLabel ? ` – ${endLabel}` : ""}
                   <span className="text-xs text-muted-foreground font-normal ml-1">
-                    {APP_TZ_LABEL}
+                    {!meeting.allDay && APP_TZ_LABEL}
                   </span>
                 </span>
               </DetailRow>

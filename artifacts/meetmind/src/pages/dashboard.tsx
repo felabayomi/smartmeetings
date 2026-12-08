@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useGetMeetings } from "@workspace/api-client-react";
-import { Meeting } from "@workspace/api-client-react/src/generated/api.schemas";
+import { Meeting } from "@workspace/api-client-react";
 import { compareAsc, parseISO, format } from "date-fns";
 import { isTodayEST, fromDatetimeLocalEST } from "@/lib/timezone";
 import {
@@ -206,7 +206,7 @@ export default function Dashboard() {
   // ── Data ────────────────────────────────────────────────────────────────────
   const todayUpcoming = meetings
     ? meetings
-        .filter((m) => isTodayEST(m.startTime))
+        .filter((m) => m.allDay ? Boolean(m.startDate && m.endDate && m.startDate <= new Intl.DateTimeFormat("sv-SE").format(new Date()) && m.endDate > new Intl.DateTimeFormat("sv-SE").format(new Date())) : isTodayEST(m.startTime))
         .sort((a, b) =>
           compareAsc(parseISO(a.startTime), parseISO(b.startTime)),
         )

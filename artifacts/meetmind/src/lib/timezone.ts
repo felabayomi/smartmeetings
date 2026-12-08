@@ -88,3 +88,18 @@ export function isFutureEST(utcSource: string | Date): boolean {
   const d = typeof utcSource === "string" ? parseISO(utcSource) : utcSource;
   return d > new Date();
 }
+
+/** Date-only entries keep their calendar date in every viewer timezone. */
+export function meetingDayKey(meeting: {allDay?:boolean;startDate?:string|null;startTime:string}): string {
+  return meeting.allDay && meeting.startDate ? meeting.startDate : estDayKey(meeting.startTime);
+}
+export function meetingDateLabel(meeting: {allDay?:boolean;startDate?:string|null;startTime:string}, fmt="EEEE, MMMM d, yyyy"): string {
+  return meeting.allDay && meeting.startDate ? formatInTimeZone(meeting.startDate+'T00:00:00Z','UTC',fmt) : formatDateEST(meeting.startTime,fmt);
+}
+
+export function meetingOnDay(meeting: {allDay?:boolean;startDate?:string|null;endDate?:string|null;startTime:string}, day:string):boolean {
+  return meeting.allDay && meeting.startDate && meeting.endDate ? meeting.startDate<=day && day<meeting.endDate : meetingDayKey(meeting)===day;
+}
+export function allDayIsPast(meeting: {endDate?:string|null}):boolean {
+  return Boolean(meeting.endDate && meeting.endDate<=estDayKey(new Date()));
+}

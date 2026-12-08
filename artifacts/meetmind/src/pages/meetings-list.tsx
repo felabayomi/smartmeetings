@@ -1,6 +1,7 @@
+import { allDayIsPast } from '@/lib/timezone';
 import React, { useState } from 'react';
 import { useGetMeetings } from '@workspace/api-client-react';
-import { Meeting } from '@workspace/api-client-react/src/generated/api.schemas';
+import { Meeting } from '@workspace/api-client-react';
 import { parseISO, compareAsc, isFuture, isPast } from 'date-fns';
 import { Layout } from '@/components/layout';
 import { MeetingCard } from '@/components/meeting-card';
@@ -32,8 +33,8 @@ export default function MeetingsList() {
 
     // Time filter
     const start = parseISO(m.startTime);
-    if (filter === 'upcoming') return isFuture(start);
-    if (filter === 'past') return isPast(start);
+    if (filter === 'upcoming') return m.allDay ? !allDayIsPast(m) : isFuture(start);
+    if (filter === 'past') return m.allDay ? allDayIsPast(m) : isPast(start);
     return true;
   }).sort((a, b) => {
     const asc = compareAsc(parseISO(a.startTime), parseISO(b.startTime));

@@ -1,3 +1,4 @@
+import { AllDayEventForm } from './all-day-event-form';
 import React, { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -109,7 +110,7 @@ function reviewFieldLabel(field: AiReviewField): string {
   }[field];
 }
 
-export function MeetingForm({
+function TimedMeetingForm({
   initialData,
   onSuccess,
   onCancel,
@@ -804,4 +805,8 @@ function SparklesIcon(props: React.SVGProps<SVGSVGElement>) {
       <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
     </svg>
   );
+}
+
+export function MeetingForm(props: MeetingFormProps) {
+  return props.initialData?.allDay ? <AllDayEventForm event={props.initialData} onSuccess={props.onSuccess}/> : <TimedMeetingForm {...props}/>;
 }

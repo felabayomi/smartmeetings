@@ -7,10 +7,10 @@ import {
 import { toZonedTime } from 'date-fns-tz';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Meeting } from '@workspace/api-client-react/src/generated/api.schemas';
+import { Meeting } from '@workspace/api-client-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
-import { APP_TZ, APP_TZ_LABEL, estDayKey, formatTimeEST } from '@/lib/timezone';
+import { APP_TZ, APP_TZ_LABEL, estDayKey, meetingDayKey, meetingOnDay, formatTimeEST } from '@/lib/timezone';
 
 interface CalendarViewProps {
   meetings: Meeting[];
@@ -33,14 +33,6 @@ export function CalendarView({ meetings, onMeetingClick, onDayClick }: CalendarV
 
   const days = eachDayOfInterval({ start: startDate, end: endDate });
   const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-  // Group meetings by their day in the detected device timezone.
-  const meetingsByDay = meetings.reduce((acc, meeting) => {
-    const dayStr = estDayKey(meeting.startTime);
-    if (!acc[dayStr]) acc[dayStr] = [];
-    acc[dayStr].push(meeting);
-    return acc;
-  }, {} as Record<string, Meeting[]>);
 
   const todayInEST = toZonedTime(new Date(), APP_TZ);
 
@@ -97,7 +89,7 @@ export function CalendarView({ meetings, onMeetingClick, onDayClick }: CalendarV
           >
             {days.map((day, i) => {
               const dayStr = format(day, 'yyyy-MM-dd');
-              const dayMeetings = meetingsByDay[dayStr] || [];
+              const dayMeetings = meetings.filter(meeting=>meetingOnDay(meeting,dayStr));
               const isCurrentMonth = isSameMonth(day, monthStart);
               const isTodayDate = isSameDay(day, todayInEST);
 
@@ -135,7 +127,7 @@ export function CalendarView({ meetings, onMeetingClick, onDayClick }: CalendarV
                           onClick={(e) => { e.stopPropagation(); onDayClick(day); }}
                           className="group relative flex items-stretch rounded-md overflow-hidden cursor-pointer hover:opacity-90 active:scale-95 transition-all"
                           style={{ backgroundColor: `${color}18` }}
-                          title={`${formatTimeEST(meeting.startTime, 'h:mm a')} · ${meeting.title}`}
+                          title={`${meeting.allDay ? 'All day' : formatTimeEST(meeting.startTime, 'h:mm a')} · ${meeting.title}`}
                         >
                           {/* Color stripe */}
                           <div className="w-1 flex-shrink-0 rounded-l-md" style={{ backgroundColor: color }} />
@@ -146,7 +138,7 @@ export function CalendarView({ meetings, onMeetingClick, onDayClick }: CalendarV
                               className="text-[9px] md:text-[10px] font-bold leading-tight"
                               style={{ color }}
                             >
-                              {formatTimeEST(meeting.startTime, 'h:mm a')}
+                              {meeting.allDay ? 'All day' : formatTimeEST(meeting.startTime, 'h:mm a')}
                             </div>
                             {/* Title — hidden on very small cells, visible md+ */}
                             <div className="hidden md:block text-[9px] leading-tight truncate text-foreground/70 font-medium">

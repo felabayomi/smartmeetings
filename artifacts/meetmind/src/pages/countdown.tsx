@@ -82,7 +82,7 @@ export default function CountdownPage() {
   const upcoming = useMemo(
     () =>
       (meetings || [])
-        .filter((meeting) => meetingIsStillRelevant(meeting))
+        .filter((meeting) => !meeting.allDay && meetingIsStillRelevant(meeting))
         .sort(
           (a, b) =>
             new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),

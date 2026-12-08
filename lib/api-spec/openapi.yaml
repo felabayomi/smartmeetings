@@ -153,6 +153,12 @@ components:
     Meeting:
       type: object
       properties:
+        allDay:
+          type: boolean
+        startDate:
+          type: [string, "null"]
+        endDate:
+          type: [string, "null"]
         id:
           type: integer
         title:

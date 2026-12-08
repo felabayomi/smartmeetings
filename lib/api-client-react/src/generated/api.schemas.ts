@@ -10,6 +10,9 @@ export interface HealthStatus {
 }
 
 export interface Meeting {
+  allDay?: boolean;
+  startDate?: string | null;
+  endDate?: string | null;
   id: number;
   title: string;
   description?: string | null;
